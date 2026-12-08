@@ -106,6 +106,86 @@ class DependenciesInfoIsolationSpec extends Specification {
         [version, isolated] << VERSIONS.collectMany { supportsIsolation(it) ? [[it, false], [it, true]] : [[it, false]] }
     }
 
+    def 'dependency reporting preserves project library variant selection on Gradle #version'() {
+        given:
+        fixture([':', ':producer', ':consumer'], [])
+        file('producer/build.gradle') << '''
+            ['runtimeElements', 'specializedRuntimeElements'].each { variantName ->
+                def artifact = tasks.register(variantName + 'Jar', Jar) {
+                    archiveFileName = variantName + '.jar'
+                    destinationDirectory = layout.buildDirectory.dir('libs')
+                }
+                configurations.create(variantName) {
+                    canBeResolved = false
+                    canBeConsumed = true
+                    attributes {
+                        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+                        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+                        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+                        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL))
+                        if (variantName == 'specializedRuntimeElements') {
+                            attribute(Attribute.of('test.library.flavor', String), 'specialized')
+                        }
+                    }
+                    outgoing.artifact(artifact)
+                }
+            }
+        '''
+        file('consumer/build.gradle') << '''
+            apply plugin: 'java'
+            ['default', 'specialized'].each { flavor ->
+                def configuration = configurations.create('library' + flavor.capitalize()) {
+                    canBeConsumed = false
+                    attributes {
+                        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+                        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+                        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+                        if (flavor == 'specialized') {
+                            attribute(Attribute.of('test.library.flavor', String), flavor)
+                        }
+                    }
+                }
+                dependencies.add(configuration.name, project(':producer'))
+                tasks.register('resolve' + flavor.capitalize(), Copy) {
+                    from configuration
+                    into layout.buildDirectory.dir('resolved-' + flavor)
+                }
+            }
+        '''
+        Map expected = ['sample-dependencies': expectedDependencies('1.0'),
+                        'producer-dependencies': expectedDependencies('1.0'),
+                        'consumer-dependencies': expectedDependencies('1.0')]
+
+        when:
+        def baseline = run(version, false, false, ':consumer:resolveDefault', ':consumer:resolveSpecialized', 'writeResolvedDependencies')
+
+        then:
+        baseline.task(':producer:runtimeElementsJar').outcome == TaskOutcome.SUCCESS
+        baseline.task(':producer:specializedRuntimeElementsJar').outcome == TaskOutcome.SUCCESS
+        file('consumer/build/resolved-default').list().toList() == ['runtimeElements.jar']
+        file('consumer/build/resolved-specialized').list().toList() == ['specializedRuntimeElements.jar']
+        report(':') == expected
+
+        when:
+        deleteReports()
+        def cold = run(version, true, supportsIsolation(version), ':consumer:resolveDefault', ':consumer:resolveSpecialized', 'writeResolvedDependencies')
+
+        then:
+        cold.output.contains('Configuration cache entry stored')
+        report(':') == expected
+
+        when:
+        deleteReports()
+        def warm = run(version, true, supportsIsolation(version), ':consumer:resolveDefault', ':consumer:resolveSpecialized', 'writeResolvedDependencies')
+
+        then:
+        warm.output.contains('Reusing configuration cache')
+        report(':') == expected
+
+        where:
+        version << VERSIONS
+    }
+
     def 'root-only single and child-only application with Gradle #version'() {
         given:
         fixture(participants, others)

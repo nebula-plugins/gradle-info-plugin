@@ -24,6 +24,7 @@ import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.ResolvableDependencies
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.attributes.Attribute
+import org.gradle.api.attributes.Category
 import org.gradle.api.provider.MapProperty
 import org.gradle.util.GradleVersion
 
@@ -93,6 +94,8 @@ class DependenciesInfoPlugin implements Plugin<Project>, InfoCollectorPlugin {
             def elements = project.configurations.create('nebulaDependencyInfoElements') {
                 it.canBeResolved = false
                 it.canBeConsumed = true
+                // A report must not compete with library variants on ordinary project dependencies.
+                it.attributes.attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category, Category.DOCUMENTATION))
                 it.attributes.attribute(Attribute.of('nebula.dependency-info', String), 'report')
             }
             project.artifacts.add(elements.name, report.flatMap { it.outputFile }) { it.builtBy(report) }
@@ -101,6 +104,8 @@ class DependenciesInfoPlugin implements Plugin<Project>, InfoCollectorPlugin {
                 def incoming = project.configurations.create('nebulaDependencyInfoReports') {
                     it.canBeResolved = true
                     it.canBeConsumed = false
+                    it.attributes.attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category, Category.DOCUMENTATION))
+                    it.attributes.attribute(Attribute.of('nebula.dependency-info', String), 'report')
                 }
                 paths.findAll { it != ':' }.each { path ->
                     project.dependencies.add(incoming.name, project.dependencies.project(path: path, configuration: elements.name))
