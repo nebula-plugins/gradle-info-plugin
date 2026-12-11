@@ -106,6 +106,35 @@ class DependenciesInfoIsolationSpec extends Specification {
         [version, isolated] << VERSIONS.collectMany { supportsIsolation(it) ? [[it, false], [it, true]] : [[it, false]] }
     }
 
+    def 'root report aggregation does not expose project dependencies as a named configuration'() {
+        given:
+        fixture([':', ':alpha'], [':unrelated'])
+        file('build.gradle') << """
+            assert configurations.findByName('nebulaDependencyInfoReports') == null
+        """
+        Map expected = [
+            'sample-dependencies': expectedDependencies('1.0'),
+            'alpha-dependencies': expectedDependencies('1.0')
+        ]
+
+        when:
+        def cold = run('9.8.2', true, true, 'writeResolvedDependencies')
+
+        then:
+        cold.output.contains('Configuration cache entry stored')
+        cold.task(':writeResolvedDependencies').outcome == TaskOutcome.SUCCESS
+        report(':') == expected
+
+        when:
+        deleteReports()
+        def warm = run('9.8.2', true, true, 'writeResolvedDependencies')
+
+        then:
+        warm.output.contains('Reusing configuration cache')
+        warm.task(':writeResolvedDependencies').outcome == TaskOutcome.SUCCESS
+        report(':') == expected
+    }
+
     def 'dependency reporting preserves project library variant selection on Gradle #version'() {
         given:
         fixture([':', ':producer', ':consumer'], [])

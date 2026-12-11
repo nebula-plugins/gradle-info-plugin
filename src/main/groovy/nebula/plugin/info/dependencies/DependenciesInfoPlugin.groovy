@@ -101,14 +101,13 @@ class DependenciesInfoPlugin implements Plugin<Project>, InfoCollectorPlugin {
             project.artifacts.add(elements.name, report.flatMap { it.outputFile }) { it.builtBy(report) }
             if (project.path == ':') {
                 manifestPlugin.addReport('resolved-dependencies', reports)
-                def incoming = project.configurations.create('nebulaDependencyInfoReports') {
-                    it.canBeResolved = true
-                    it.canBeConsumed = false
-                    it.attributes.attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category, Category.DOCUMENTATION))
-                    it.attributes.attribute(Attribute.of('nebula.dependency-info', String), 'report')
-                }
+                // Keep optional report project dependencies out of the named configurations
+                // scanned by dependency recommendation, locking, and consumer classpath guards.
+                def incoming = project.configurations.detachedConfiguration()
+                incoming.attributes.attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category, Category.DOCUMENTATION))
+                incoming.attributes.attribute(Attribute.of('nebula.dependency-info', String), 'report')
                 paths.findAll { it != ':' }.each { path ->
-                    project.dependencies.add(incoming.name, project.dependencies.project(path: path, configuration: elements.name))
+                    incoming.dependencies.add(project.dependencies.project(path: path, configuration: elements.name))
                 }
                 def files = incoming.incoming.artifactView { it.lenient = true }.files
                 def failures = project.providers.provider(new DependencyInfoReportFailures(incoming.incoming.resolutionResult.rootComponent, services))
