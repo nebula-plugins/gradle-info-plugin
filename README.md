@@ -144,7 +144,10 @@ queried, normally by the report tasks, including during cache storage.
 Unselected configurations remain unresolved. Report tasks are not added to
 `assemble`, `jar`, or other existing task dependencies.
 
-The `nebulaDependencyInfoElements` producer and `nebulaDependencyInfoReports` consumer use matching category `documentation` and `nebula.dependency-info=report` attributes, keeping JSON reports out of library variant selection.
+The `nebulaDependencyInfoElements` producer and the aggregate task's detached
+configuration use matching category `documentation` and
+`nebula.dependency-info=report` attributes, keeping JSON reports out of library
+variant selection.
 
 Cached consumers must use these task outputs and wire the output provider into
 their task inputs, for example:
